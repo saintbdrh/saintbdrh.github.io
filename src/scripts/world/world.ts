@@ -9,6 +9,7 @@ import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { CSS3DRenderer, CSS3DObject } from 'three/examples/jsm/renderers/CSS3DRenderer.js';
 import { Arm, HOME, blend, moveTime, toWorld, toThesis, type ArmPose } from './arm';
+import { createFx } from './fx';
 import { workspaceSection, solveHover, fk, EFFECTIVE_L45, NOMINAL_L45, pickAndPlace } from '../lab/ik';
 
 const BG = new THREE.Color('#080A0C');
@@ -17,7 +18,6 @@ const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 
 /* ------------------------------------------------------------------ shots */
 interface Shot { target: THREE.Vector3; az: number; el: number; dist: number; fov: number; shiftX: number; shiftY: number; eye?: THREE.Vector3 }
-const ROBOT = V(0.09, 0.16, 0);
 const MAT_CENTER = V(0.15, 0.0, -0.02);
 
 /* ------------------------------------------------------------------ task layout (thesis mm) */
@@ -126,6 +126,8 @@ export function createWorld(opts: {
     scene.add(m); return m;
   });
 
+  const fx = createFx(scene, tagCorners.map((t) => t.position));
+
   // blocks and bins
   const blockGeo = new THREE.BoxGeometry(BLOCK, BLOCK, BLOCK);
   const blocks = BLOCKS.map((b) => {
@@ -179,6 +181,10 @@ export function createWorld(opts: {
     }
     scene.add(root);
     arm = new Arm(root);
+    if (!reduced) {
+      arm.apply({ q1: -70, q2: 98, q3: -128, q4: -118, roll: 0, grip: 1 });
+      queue.push({ to: { ...HOME }, label: 'Waking up' });
+    }
     draco.dispose();
     measure();
     t0 = performance.now();
@@ -206,18 +212,47 @@ export function createWorld(opts: {
     panels.push({ id: el.id, obj, pos, normal, el });
   });
 
+  const isPortrait = () => W / Math.max(1, H) < 0.85;
+  const rail = document.getElementById('work-rail');
+  const railCards = rail ? Array.from(rail.children) as HTMLElement[] : [];
+  /** 0..n-1, continuous: how far the project rail has been swiped. */
+  const railPos = () => {
+    if (!rail || railCards.length < 2) return 0;
+    const step = railCards[1].offsetLeft - railCards[0].offsetLeft;
+    return step > 0 ? rail.scrollLeft / step : 0;
+  };
+
+  /** Eye just in front of the RealSense lens, so its housing is never in shot. */
+  function lensEye() {
+    const head = rsHead ? rsHead.getWorldPosition(new THREE.Vector3()) : V(-0.02, 0.37, -0.24);
+    return head.add(MAT_CENTER.clone().sub(head).normalize().multiplyScalar(0.05));
+  }
+
   function resolveShot(name: string): Shot {
     const base = { fov: 30, shiftX: 0, shiftY: 0 };
+    const portrait = isPortrait();
     switch (name) {
-      case 'hero': return { ...base, target: V(0.1, 0.13, 0.02), az: 124, el: 14, dist: 0.78, shiftX: 0.2, shiftY: 0.04 };
-      case 'vision': {
-        const eye = rsHead ? rsHead.getWorldPosition(new THREE.Vector3()).add(V(0, 0.02, 0)) : V(-0.05, 0.39, -0.25);
-        return { ...base, target: MAT_CENTER.clone(), az: 0, el: 0, dist: 0, fov: 42, eye };
+      case 'hero': return portrait
+        ? { ...base, target: V(0.1, 0.12, 0.0), az: 122, el: 17, dist: 1.5, shiftY: 0.27 }
+        : { ...base, target: V(0.1, 0.13, 0.02), az: 124, el: 14, dist: 0.78, shiftX: 0.2, shiftY: 0.04 };
+      case 'vision': return portrait
+        ? { ...base, target: V(0.13, 0, -0.04), az: 0, el: 0, dist: 0, fov: 76, shiftY: 0.26, eye: lensEye() }
+        : { ...base, target: MAT_CENTER.clone(), az: 0, el: 0, dist: 0, fov: 44, shiftX: 0.18, eye: lensEye() };
+      case 'kinematics': return portrait
+        ? { ...base, target: V(0.08, 0.17, 0), az: 14, el: 8, dist: 1.5, shiftY: 0.2 }
+        : { ...base, target: V(0.08, 0.2, 0), az: 8, el: 6, dist: 1.0, shiftX: -0.2 };
+      case 'lab': return portrait
+        ? { ...base, target: V(0.12, 0.12, 0), az: 38, el: 30, dist: 1.5, shiftY: 0.24 }
+        : { ...base, target: V(0.12, 0.15, 0), az: 30, el: 24, dist: 1.0, shiftX: -0.22 };
+      case 'rail': {
+        // the swipe turns the world: each project is a new side of the robot
+        const k = railPos();
+        return { ...base, target: V(0.08, 0.14, 0), az: 230 + k * 58, el: 20 + 9 * Math.sin(k * 1.5), dist: portrait ? 1.6 : 1.3, shiftY: 0.26 };
       }
-      case 'kinematics': return { ...base, target: V(0.08, 0.2, 0), az: 8, el: 6, dist: 1.0, shiftX: -0.2 };
-      case 'lab': return { ...base, target: V(0.12, 0.15, 0), az: 30, el: 24, dist: 1.0, shiftX: -0.22 };
       case 'overview': return { ...base, target: V(0.05, 0.12, 0), az: 200, el: 40, dist: 2.4, fov: 34 };
-      case 'contact': return { ...base, target: V(0.08, 0.17, 0), az: 150, el: 9, dist: 1.05, shiftX: 0.22 };
+      case 'contact': return portrait
+        ? { ...base, target: V(0.08, 0.15, 0), az: 128, el: 13, dist: 1.55, shiftY: 0.3 }
+        : { ...base, target: V(0.08, 0.17, 0), az: 150, el: 9, dist: 1.05, shiftX: 0.22 };
       default: {
         if (name.startsWith('panel:')) {
           const p = panels.find((x) => x.id === name.slice(6));
@@ -238,6 +273,7 @@ export function createWorld(opts: {
   function measure() {
     const sy = opts.scrollY();
     beats = Array.from(document.querySelectorAll<HTMLElement>('[data-shot]'))
+      .filter((el) => (opts.panels3d ? el.dataset.shot !== 'rail' : !el.dataset.shot!.startsWith('panel:')))
       .map((el) => {
         const r = el.getBoundingClientRect();
         const c = el.dataset.focus === 'top' ? r.top + Math.min(r.height, innerHeight) / 2 : r.top + r.height / 2;
@@ -276,7 +312,9 @@ export function createWorld(opts: {
     const t = smoother((y - a.y) / Math.max(1, b.y - a.y));
     w.set(a.shot, (w.get(a.shot) ?? 0) + 1 - t);
     w.set(b.shot, (w.get(b.shot) ?? 0) + t);
-    return { s: mixS(sph(resolveShot(a.shot)), sph(resolveShot(b.shot)), t), beat: t < 0.5 ? a : b, w };
+    const mixed = mixS(sph(resolveShot(a.shot)), sph(resolveShot(b.shot)), t);
+    if (!reduced) mixed.r *= 1 + 0.32 * Math.sin(Math.PI * t); // pull out, swing round, push in
+    return { s: mixed, beat: t < 0.5 ? a : b, w };
   }
 
   // ---------------------------------------------------------------- task: sort blocks by hue (thesis method, live IK)
@@ -294,8 +332,9 @@ export function createWorld(opts: {
   }
   function planSort() {
     queue = [];
-    for (const b of blocks) {
-      if (b.sorted) continue;
+    const next = wanted && !wanted.sorted ? wanted : blocks.find((b) => !b.sorted);
+    wanted = null;
+    for (const b of next ? [next] : []) {
       const bin = BINS.find((k) => k.id === b.id)!;
       const roll = -BLOCKS.find((k) => k.id === b.id)!.y * 0.15;
       const steps: [number, number, number, number, string, (() => void)?][] = [
@@ -313,7 +352,19 @@ export function createWorld(opts: {
         if (p) queue.push({ to: p, label, then });
       }
     }
-    queue.push({ to: { ...HOME }, label: 'Home', then: () => { resetAt = performance.now() + 1800; } });
+    // last one: go home, admire it, then lay the blocks out again
+    if (blocks.filter((b) => !b.sorted).length <= 1) {
+      queue.push({ to: { ...HOME }, label: 'Home', then: () => { resetAt = performance.now() + 1800; } });
+    }
+  }
+  let wanted: (typeof blocks)[number] | null = null;
+  function fetchBlock(b: (typeof blocks)[number]) {
+    if (b.sorted || b.held || !arm) return;
+    wanted = b;
+    fx.ripple.at(b.mesh.position, performance.now());
+    navigator.vibrate?.(8);
+    // empty-handed: drop the current plan and go now; otherwise finish the delivery first
+    if (!heldBlock) { queue = []; seg = null; }
   }
   let resetAt = 0;
   function attach(b: (typeof blocks)[number]) {
@@ -379,6 +430,64 @@ export function createWorld(opts: {
   // ---------------------------------------------------------------- input
   const pointer = new THREE.Vector2(), pointerS = new THREE.Vector2();
   addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse') { pointer.set(e.clientX / innerWidth * 2 - 1, e.clientY / innerHeight * 2 - 1); kick(); } }, { passive: true });
+
+  // phones that share tilt without a prompt: the world leans with the hand
+  const DOE = (window as unknown as { DeviceOrientationEvent?: { requestPermission?: unknown } }).DeviceOrientationEvent;
+  if (!reduced && matchMedia('(pointer: coarse)').matches && DOE && !DOE.requestPermission) {
+    addEventListener('deviceorientation', (e) => {
+      if (e.gamma === null || e.beta === null) return;
+      pointer.set(THREE.MathUtils.clamp(e.gamma / 28, -1, 1), THREE.MathUtils.clamp((e.beta - 48) / 34, -1, 1));
+    });
+  }
+
+  // drag to spin with inertia, tap a block to have it fetched, drag the lab target
+  const spin = { a: 0, v: 0 };
+  const press = { id: -1, x: 0, y: 0, lx: 0, lt: 0, moved: false, grab: false };
+  const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), plane = new THREE.Plane(), hit = new THREE.Vector3();
+  const UI = 'a, button, input, select, label, dialog, .panel, .rail, .lab-panel, .skills, .profile, .contact-in, .nav, .footer';
+  const aim = (x: number, y: number) => { ndc.set((x / W) * 2 - 1, -(y / H) * 2 + 1); ray.setFromCamera(ndc, camera); };
+  addEventListener('pointerdown', (e) => {
+    if (!arm || !e.isPrimary || (e.pointerType === 'mouse' && e.button !== 0) || (e.target as Element).closest?.(UI)) return;
+    Object.assign(press, { id: e.pointerId, x: e.clientX, y: e.clientY, lx: e.clientX, lt: e.timeStamp, moved: false, grab: false });
+    if (lab.on && !lab.seq) {
+      const t = toScreen(target.position);
+      press.grab = Math.hypot(t.x - e.clientX, t.y - e.clientY) < 56;
+    }
+    document.documentElement.classList.add('dragging');
+  });
+  addEventListener('pointermove', (e) => {
+    if (e.pointerId !== press.id) return;
+    if (Math.hypot(e.clientX - press.x, e.clientY - press.y) > 8) press.moved = true;
+    if (press.grab) {
+      aim(e.clientX, e.clientY);
+      plane.setComponents(0, 1, 0, -target.position.y);
+      if (ray.ray.intersectPlane(plane, hit)) document.dispatchEvent(new CustomEvent('lab-drag', { detail: toThesis(hit) }));
+      return;
+    }
+    if (reduced) return;
+    const da = -((e.clientX - press.lx) / W) * (isPortrait() ? 3.6 : 4.4);
+    spin.a += da;
+    spin.v = THREE.MathUtils.clamp(da / Math.max(0.008, (e.timeStamp - press.lt) / 1000), -5, 5);
+    press.lx = e.clientX; press.lt = e.timeStamp;
+  }, { passive: true });
+  const lift = (e: PointerEvent) => {
+    if (e.pointerId !== press.id) return;
+    if (e.type === 'pointerup' && !press.moved && !press.grab && !lab.on) {
+      aim(e.clientX, e.clientY);
+      // generous target: nearest block within a fingertip of the tap
+      const near = blocks
+        .map((b) => { const q = toScreen(b.mesh.position); return { b, d: Math.hypot(q.x - e.clientX, q.y - e.clientY) }; })
+        .sort((m, n) => m.d - n.d)[0];
+      if (near.d < 44) fetchBlock(near.b);
+    }
+    if (e.timeStamp - press.lt > 80) spin.v = 0;
+    press.id = -1; press.grab = false;
+    document.documentElement.classList.remove('dragging');
+  };
+  addEventListener('pointerup', lift);
+  addEventListener('pointercancel', lift);
+  // while the target is held, the page must not scroll underneath the finger
+  addEventListener('touchmove', (e) => { if (press.grab && e.cancelable) e.preventDefault(); }, { passive: false });
 
   // ---------------------------------------------------------------- sizing
   let W = 0, H = 0;
@@ -479,11 +588,21 @@ export function createWorld(opts: {
     const k = reduced ? 1 : 1 - Math.exp(-dt * 3.2);
     cur.s = mixS(cur.s, goal, k);
     const c = cur.s;
-    const heroish = (w.get('hero') ?? 0) + (w.get('contact') ?? 0);
-    const th = c.th + (reduced ? 0 : -pointerS.x * 0.06 * heroish) + (1 - e) * 0.4;
+    const heroish = (w.get('hero') ?? 0) + (w.get('contact') ?? 0) + (w.get('rail') ?? 0);
+    // free spin everywhere except through the lens and in front of the screens
+    const freedom = heroish + (w.get('kinematics') ?? 0) + (w.get('lab') ?? 0);
+    if (press.id === -1) {
+      spin.a += spin.v * dt;
+      spin.v *= Math.exp(-dt * 2.4);
+      if (Math.abs(spin.v) < 0.25) spin.a = wrap(spin.a) * Math.exp(-dt * 1.1); // drift back to the composed view
+    }
+    const th = c.th + spin.a * Math.min(1, freedom) + (reduced ? 0 : -pointerS.x * 0.06 * heroish) + (1 - e) * 1.1;
     const ph = c.ph + (reduced ? 0 : pointerS.y * 0.03 * heroish);
-    const r = c.r * (1 + (1 - e) * 0.5);
+    const r = c.r * (1 + (1 - e) * 0.7);
     camera.position.set(c.t.x + r * Math.sin(ph) * Math.sin(th), c.t.y + r * Math.cos(ph), c.t.z + r * Math.sin(ph) * Math.cos(th));
+    // lean into the turn, a few degrees at most
+    const bank = reduced ? 0 : THREE.MathUtils.clamp(wrap(goal.th - c.th) * 0.09, -0.07, 0.07);
+    camera.up.set(Math.sin(bank) * Math.cos(th), Math.cos(bank), -Math.sin(bank) * Math.sin(th));
     camera.lookAt(c.t);
     camera.fov = c.fov;
     camera.setViewOffset(W, H, -c.sx * W, c.sy * H, W, H);
@@ -500,7 +619,18 @@ export function createWorld(opts: {
       p.el.style.opacity = op.toFixed(3);
       p.el.style.pointerEvents = wt > 0.6 ? 'auto' : 'none';
       p.el.toggleAttribute('inert', wt < 0.6);
+      p.el.classList.toggle('drawn', wt > 0.55);
     });
+
+    const vision = w.get('vision') ?? 0, kin = w.get('kinematics') ?? 0;
+    arm.tcp.getWorldPosition(tmp);
+    if (!reduced) fx.trail(tmp, now, Math.min(1, heroish * 0.55 + kin + labW * 0.8));
+    fx.joints.update(arm, smoother((kin - 0.35) / 0.65));
+    fx.grid(smoother((vision - 0.25) / 0.75));
+    if (rsHead) fx.frustum(rsHead.getWorldPosition(tmp), 1.6 * vision * (1 - vision));
+    fx.ripple.update(now);
+    if (target.visible) target.scale.setScalar((small ? 1.9 : 1.3) * (press.grab ? 1.35 : 1 + (reduced ? 0 : 0.1 * Math.sin(now / 320))));
+    if (target.visible) target.quaternion.copy(camera.quaternion);
 
     renderer.render(scene, camera);
     css.render(cssScene, camera);
@@ -512,13 +642,15 @@ export function createWorld(opts: {
   // ---------------------------------------------------------------- overlay: what the RealSense "sees", live joint readout
   const det = Array.from(overlay.querySelectorAll<SVGGElement>('.det'));
   const tags = Array.from(overlay.querySelectorAll<SVGRectElement>('.tag'));
+  const jointLabels = Array.from(overlay.querySelectorAll<SVGTextElement>('.joint'));
   const readout = document.querySelectorAll<HTMLElement>('[data-live]');
   let readTick = 0;
   function toScreen(v: THREE.Vector3) { proj.copy(v).project(camera); return { x: (proj.x * 0.5 + 0.5) * W, y: (-proj.y * 0.5 + 0.5) * H }; }
   function drawOverlay(w: Map<string, number>, _beat: unknown) {
     const vis = w.get('vision') ?? 0;
     overlay.style.setProperty('--vision', vis.toFixed(3));
-    if (vis > 0.01) {
+    if (vis <= 0.01) det.forEach((g) => { g.style.opacity = '0'; });
+    else {
       blocks.forEach((b, i) => {
         const g = det[i]; if (!g) return;
         const box = new THREE.Box3().setFromObject(b.mesh);
@@ -526,20 +658,32 @@ export function createWorld(opts: {
         for (const cx of [box.min.x, box.max.x]) for (const cy of [box.min.y, box.max.y]) for (const cz of [box.min.z, box.max.z]) {
           const p = toScreen(tmp.set(cx, cy, cz)); x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y); x1 = Math.max(x1, p.x); y1 = Math.max(y1, p.y);
         }
-        const pad = 6;
-        const rect = g.querySelector('rect')!;
-        rect.setAttribute('x', String(x0 - pad)); rect.setAttribute('y', String(y0 - pad));
-        rect.setAttribute('width', String(x1 - x0 + 2 * pad)); rect.setAttribute('height', String(y1 - y0 + 2 * pad));
+        // corner brackets close in on the block one after another
+        const lock = smoother((vis - 0.3 - i * 0.13) / 0.44);
+        const pad = 6 + (1 - lock) * 70;
+        x0 -= pad; y0 -= pad; x1 += pad; y1 += pad;
+        const L = Math.min(16, (x1 - x0) * 0.28);
+        g.querySelector('path')!.setAttribute('d',
+          `M${x0} ${y0 + L}V${y0}H${x0 + L}M${x1 - L} ${y0}H${x1}V${y0 + L}M${x1} ${y1 - L}V${y1}H${x1 - L}M${x0 + L} ${y1}H${x0}V${y1 - L}`);
+        g.style.opacity = String(lock);
         const t = toThesis(b.mesh.position);
         const label = g.querySelector('text')!;
-        label.setAttribute('x', String(x0 - pad)); label.setAttribute('y', String(y0 - pad - 6));
-        label.textContent = `H ${b.hue}°  ${t.x.toFixed(0)}, ${t.y.toFixed(0)} mm`;
+        label.setAttribute('x', String(x0)); label.setAttribute('y', String(y0 - 7));
+        label.textContent = `H ${b.hue}°  ${(t.x * lock).toFixed(0)}, ${(t.y * lock).toFixed(0)} mm`;
       });
       tags.forEach((r, i) => {
         const p = toScreen(tagCorners[i].position);
         r.setAttribute('x', String(p.x - 9)); r.setAttribute('y', String(p.y - 9));
       });
     }
+    const kinW = smoother(((w.get('kinematics') ?? 0) - 0.5) / 0.5);
+    jointLabels.forEach((t, i) => {
+      t.style.opacity = String(kinW);
+      if (kinW < 0.01 || !arm) return;
+      const q = toScreen(fx.joints.labels[i]);
+      t.setAttribute('x', String(q.x)); t.setAttribute('y', String(q.y));
+      t.textContent = `q${i + 2} ${[arm.pose.q2, arm.pose.q3, arm.pose.q4][i].toFixed(0)}°`.replace('-', '−');
+    });
     const now = performance.now();
     if (arm && now - readTick > 100) {
       readTick = now;
@@ -564,6 +708,6 @@ export function createWorld(opts: {
     env.dispose(); pmrem.dispose(); renderer.dispose();
   }
   addEventListener('resize', () => { measure(); kick(); });
-  if (import.meta.env.DEV) (window as unknown as Record<string, unknown>).__world = { scene, camera, THREE, get arm() { return arm; } };
+  if (import.meta.env.DEV) (window as unknown as Record<string, unknown>).__world = { scene, camera, renderer, setActive, THREE, spin, blocks, target, toScreen, get arm() { return arm; }, get task() { return taskLabel; } };
   return { setActive, measure, dispose };
 }

@@ -64,7 +64,8 @@ const ld = {
     <canvas id="world-canvas"></canvas>
     <div class="world-css" id="world-css"></div>
     <svg class="world-ann" id="world-ann">
-      {[0, 1, 2].map(() => <g class="det"><rect rx="2" /><text></text></g>)}
+      {[0, 1, 2].map(() => <g class="det"><path /><text></text></g>)}
+      {[0, 1, 2].map(() => <text class="joint"></text>)}
       {[0, 1, 2, 3].map(() => <rect class="tag" width="18" height="18" />)}
     </svg>
   </div>
