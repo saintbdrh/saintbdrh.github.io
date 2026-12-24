@@ -119,13 +119,17 @@ img, svg, canvas { display: block; max-width: 100%; }
 .world-css > div { pointer-events: none; }
 .world-still { display: none; position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 60% 60%; opacity: 0.45; }
 .no-webgl .world-still { display: block; }
-.world-ann { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; opacity: var(--vision, 0); }
-.world-ann .det rect { fill: none; stroke: var(--accent); stroke-width: 1.25; stroke-dasharray: 5 4; }
-.world-ann .det text { font-family: var(--font-mono); font-size: 11px; fill: var(--accent); }
-.world-ann .tag { fill: none; stroke: var(--text); stroke-width: 1; }
+.world-ann { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.world-ann .det path { fill: none; stroke: var(--accent); stroke-width: 1.5; }
+.world-ann text { font-family: var(--font-mono); font-size: 11px; fill: var(--accent); paint-order: stroke; stroke: var(--bg); stroke-width: 3px; stroke-linejoin: round; }
+.world-ann .det { opacity: 0; }
+.world-ann .joint { font-size: 12px; text-anchor: middle; dominant-baseline: middle; opacity: 0; }
+.world-ann .tag { fill: none; stroke: var(--text); stroke-width: 1; opacity: var(--vision, 0); }
+html, body { touch-action: pan-y pinch-zoom; }
+html.dragging { cursor: grabbing; user-select: none; -webkit-user-select: none; }
 main, .footer { position: relative; z-index: 1; }
 main { pointer-events: none; }
-main a, main button, main input, main select, main label, main summary, .panel, .lab-panel, .skills, .profile, .contact-in { pointer-events: auto; }
+main a, main button, main input, main select, main label, main summary, .panel, .rail, .lab-panel, .skills, .profile, .contact-in { pointer-events: auto; }
 
 /* ------------------------------------------------------------ navigation */
 .nav {
@@ -210,6 +214,48 @@ main a, main button, main input, main select, main label, main summary, .panel, 
 .panel-builds .stack { margin-top: 0; font-size: var(--fs-small); }
 .panels-3d .world-css .panel { width: 1040px; box-shadow: 0 30px 80px -30px rgba(0, 0, 0, 0.8); }
 
+/* room for descenders inside the line-reveal masks */
+.ln-mask { padding-bottom: 0.18em; margin-bottom: -0.18em; }
+
+/* swipe rail: the projects when they are not floating in the world */
+.panels-3d .rail { pointer-events: none; }
+.panels-3d .rail-nav { display: none; }
+html:not(.panels-3d) .scene-group { min-height: 150svh; display: flex; flex-direction: column; justify-content: flex-end; padding-bottom: 5svh; }
+html:not(.panels-3d) .work-head { margin-bottom: auto; }
+html:not(.panels-3d) .rail {
+  display: flex; align-items: flex-end; gap: var(--s4); overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x mandatory;
+  padding-inline: var(--margin); scroll-padding-inline: var(--margin); scrollbar-width: none; touch-action: pan-x pan-y pinch-zoom;
+}
+.rail::-webkit-scrollbar { display: none; }
+html:not(.panels-3d) .rail .scene-panel { flex: 0 0 min(86%, 560px); min-height: 0; padding: 0; scroll-snap-align: center; }
+html:not(.panels-3d) .rail .panel {
+  width: 100%; grid-template-columns: 1fr; gap: var(--s4); padding: var(--s5);
+  transition: transform 0.6s var(--ease-out), opacity 0.6s var(--ease-out); transform: scale(0.94); opacity: 0.55;
+}
+html:not(.panels-3d) .rail .panel.drawn { transform: none; opacity: 1; }
+html:not(.panels-3d) .rail .panel-fig { order: -1; }
+html:not(.panels-3d) .rail .panel { background: rgba(15, 18, 21, 0.97); scrollbar-width: none; }
+html:not(.panels-3d) .rail .panel-copy { gap: var(--s3); }
+html:not(.panels-3d) .rail .fig svg { max-height: 21svh; }
+html:not(.panels-3d) .rail .fig-gesture-in { grid-template-columns: 1fr; }
+html:not(.panels-3d) .rail .gesture-map, html:not(.panels-3d) .rail .figure-stat { display: none; }
+html:not(.panels-3d) .rail .panel-sum { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; font-size: 0.9375rem; }
+html:not(.panels-3d) .rail .panel-builds { max-height: 56svh; overflow-y: auto; }
+html:not(.panels-3d) .rail .panel-builds .builds-list { grid-template-columns: 1fr; }
+.rail-nav { display: flex; align-items: center; justify-content: center; gap: var(--s4); margin-top: var(--s4); }
+.rail-btn { width: 44px; height: 44px; display: grid; place-items: center; background: none; border: 1px solid var(--rule-2); border-radius: 2px; cursor: pointer; }
+.rail-btn svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.rail-btn:disabled { opacity: 0.3; cursor: default; }
+.rail-dots { display: flex; gap: 6px; }
+.rail-dots i { width: 18px; height: 2px; background: var(--rule-2); transition: background-color var(--t-ui); }
+.rail-dots i.on { background: var(--accent); }
+
+/* diagrams draw themselves when their screen comes forward */
+.motion .panel .fig .ink { stroke-dasharray: 1; stroke-dashoffset: 1; transition: stroke-dashoffset 1.5s var(--ease-in-out); transition-delay: calc(var(--n, 0) * 22ms); }
+.motion .panel.drawn .fig .ink { stroke-dashoffset: 0; }
+.motion .panel .fig text { opacity: 0; transition: opacity 0.7s var(--ease-out) 0.9s; }
+.motion .panel.drawn .fig text { opacity: 1; }
+
 /* case-study dialogs */
 .case { width: min(1120px, calc(100vw - 32px)); max-height: calc(100svh - 48px); padding: 0; border: 1px solid var(--rule-2); border-radius: 3px; background: var(--bg); color: var(--text); overflow: auto; overscroll-behavior: contain; }
 .case::backdrop { background: rgba(4, 5, 6, 0.78); }
@@ -284,8 +330,8 @@ html:not(.reduced) .fig .f-belt-move { animation: flow 0.9s linear infinite; }
 @keyframes flow { to { stroke-dashoffset: -16; } }
 
 /* ------------------------------------------------------------ Engineering Lab (drives the arm in the world) */
-.scene-lab { min-height: 160vh; align-items: flex-start; }
-.lab-in { display: flex; justify-content: flex-end; padding-top: calc(var(--nav-h) + var(--s5)); }
+.scene-lab { min-height: 160vh; align-items: stretch; }
+.lab-in { display: flex; align-items: flex-start; justify-content: flex-end; padding-top: calc(var(--nav-h) + var(--s5)); }
 .lab-panel { position: sticky; top: calc(var(--nav-h) + var(--s4)); max-height: calc(100svh - var(--nav-h) - 32px); overflow: auto; overscroll-behavior: contain; width: min(420px, 100%); display: grid; gap: var(--s4); padding: var(--s6); background: rgba(17, 20, 23, 0.92); border: 1px solid var(--rule-2); border-radius: 3px; }
 .link-inline { color: var(--text); }
 .lab-desc { font-size: var(--fs-small); color: var(--text-2); }
@@ -431,7 +477,6 @@ select { min-height: 40px; padding: 0 var(--s3); background: var(--bg); border: 
 @media (max-width: 999px) {
   .panel { grid-template-columns: 1fr; padding: var(--s5); gap: var(--s5); }
   .panel-builds .builds-list { grid-template-columns: 1fr; }
-  .scene-panel { min-height: 0; padding-block: var(--s8); }
   .case-grid { grid-template-columns: 1fr; gap: var(--s6); }
 }
 @media (max-width: 960px) {
@@ -451,11 +496,29 @@ select { min-height: 40px; padding: 0 var(--s3); background: var(--bg); border: 
 @media (max-aspect-ratio: 1/1), (max-width: 760px) {
   .scene { align-items: flex-end; min-height: 110svh; padding-bottom: 8vh; }
   .caption, .wrap.caption-right { padding: var(--s5) var(--margin); margin: 0; max-width: none; background: linear-gradient(to bottom, rgba(8, 10, 12, 0), rgba(8, 10, 12, 0.9) 18%); }
-  .scene-lab { min-height: 0; padding-top: 40vh; }
-  .lab-in { justify-content: stretch; padding-top: 0; }
-  .lab-panel { position: relative; top: 0; width: 100%; }
+  .scene-lab { min-height: 150svh; align-items: stretch; padding-bottom: 0; }
+  .lab-in { justify-content: stretch; padding-top: 46svh; }
+  .lab-panel { top: 46svh; max-height: 53svh; width: 100%; gap: var(--s3); padding: var(--s4); }
+  .lab-panel .readout { display: none; }
+  .lab-panel .lab-desc { order: 9; }
+  .lab-panel { scrollbar-width: none; }
+  .lab-panel .lab-actions { flex-wrap: nowrap; gap: var(--s2); }
+  .lab-panel .btn { padding: 0 10px; font-size: 0.8125rem; white-space: nowrap; }
+  .lab-panel .h3 { font-size: 1.375rem; }
+  .lab-panel .slider { min-height: 32px; }
+  .lab-panel .lab-status { padding: var(--s2) var(--s3); min-height: 0; }
+  .scene-hero { min-height: 100svh; padding-bottom: 0; }
+  .hero-in { padding-bottom: 28px; }
+  .hero-live { margin-top: var(--s5); }
+  .scroll-cue { display: none; }
+  /* the arm carries these; the words are in the project card */
+  #kinematics .live-joints, #kinematics .caption > h2 + p { display: none; }
   .contact { align-items: flex-end; }
-  .contact-in { background: linear-gradient(to bottom, rgba(8, 10, 12, 0), var(--bg) 18%); padding-top: 30vh; }
+  .contact { min-height: 135svh; }
+  .contact::before { height: 16vh; }
+  .contact-in { background: linear-gradient(to bottom, rgba(8, 10, 12, 0), rgba(8, 10, 12, 0.94) 14%); padding-block: var(--s7) var(--s6); gap: var(--s4); }
+  .contact .h2 { font-size: 1.375rem; max-width: none; }
+  .contact-mail { font-size: clamp(1.25rem, 6.6vw, 1.9rem); }
 }
 @media (max-width: 640px) {
   .mark span { display: none; }
@@ -483,7 +546,11 @@ select { min-height: 40px; padding: 0 var(--s3); background: var(--bg); border: 
   body { background: #fff; color: #111; }
   .world, .nav, .skip, .scroll-cue, .hero-live, .live-joints, .scene-lab, .map, .map-status, .contact-actions, .panel .btn, .footer-in p:last-child { display: none !important; }
   .scene, .scene-panel, .contact { min-height: 0; display: block; padding-block: 12pt; }
-  .panel { width: auto !important; background: none; border: 0; padding: 0; opacity: 1 !important; break-inside: avoid-page; }
+  .rail { display: block !important; overflow: visible !important; }
+  .rail-nav { display: none !important; }
+  .panel .fig .ink { stroke-dashoffset: 0 !important; }
+  .panel .fig text { opacity: 1 !important; }
+  .panel { max-height: none !important; transform: none !important; width: auto !important; background: none; border: 0; padding: 0; opacity: 1 !important; break-inside: avoid-page; }
   .skills, .profile { background: none; }
   .contact-in { padding-block: 18pt; }
   .contact::before { display: none; }

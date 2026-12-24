@@ -14,7 +14,7 @@ import Figures from './Figures.astro';
       <span>q1 <b data-live="q1">0°</b></span><span>q2 <b data-live="q2">0°</b></span>
       <span>q3 <b data-live="q3">0°</b></span><span>q4 <b data-live="q4">0°</b></span>
     </p>
-    <p class="hero-note" data-intro>A model of my thesis robot, sorting blocks by hue with the same inverse kinematics, live in your browser.</p>
+    <p class="hero-note" data-intro>A model of my thesis robot, sorting blocks by hue with the same inverse kinematics, live in your browser. Drag to turn it. Tap a block and the arm will fetch it.</p>
   </div>
   <a class="scroll-cue" href="#vision"><span>Scroll</span><i aria-hidden="true"></i></a>
 </section>
@@ -47,10 +47,11 @@ import Figures from './Figures.astro';
 </section>
 
 <!-- Scene 04: the work, as screens around the robot -->
-<section class="scene-group" id="work" aria-labelledby="work-h">
+<section class="scene-group" id="work" data-shot="rail" aria-labelledby="work-h">
   <div class="wrap work-head">
     <h2 class="display h2" id="work-h">Selected work</h2>
   </div>
+  <div class="rail" id="work-rail" role="group" aria-label="Projects">
   {projects.map((p) => (
     <div class="scene scene-panel" data-shot={`panel:${p.id}`}>
       <article class="panel" id={p.id} data-panel aria-labelledby={`${p.id}-h`}>
@@ -74,6 +75,12 @@ import Figures from './Figures.astro';
         ))}
       </ul>
     </article>
+  </div>
+  </div>
+  <div class="rail-nav" id="rail-nav">
+    <button class="rail-btn" type="button" data-rail="-1" aria-label="Previous project"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3 5 8l5 5" /></svg></button>
+    <span class="rail-dots" aria-hidden="true">{[...projects, null].map(() => <i></i>)}</span>
+    <button class="rail-btn" type="button" data-rail="1" aria-label="Next project"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5" /></svg></button>
   </div>
 </section>
 
@@ -108,7 +115,7 @@ import Figures from './Figures.astro';
   <div class="wrap scene-in lab-in">
     <div class="lab-panel" id="lab-panel">
       <h2 class="display h3" id="lab-h">Engineering Lab</h2>
-      <p class="lab-desc">Drive the arm with the thesis solver (<a class="link-inline" href="https://github.com/saintbdrh/Vision-guided-robot-sorting/blob/main/ik_core.py">ik_core.py</a>) and the measured links <span class="data">L1 {LINKS.L1}, L2 {LINKS.L2}, L3 {LINKS.L3}, L4 {LINKS.L4}, L5 {LINKS.L5} mm</span>. A simulation; no hardware is connected.</p>
+      <p class="lab-desc">Drive the arm with the thesis solver (<a class="link-inline" href="https://github.com/saintbdrh/Vision-guided-robot-sorting/blob/main/ik_core.py">ik_core.py</a>) and the measured links <span class="data">L1 {LINKS.L1}, L2 {LINKS.L2}, L3 {LINKS.L3}, L4 {LINKS.L4}, L5 {LINKS.L5} mm</span>. A simulation; no hardware is connected. Drag the ring in the scene, or use the sliders.</p>
       <div class="seg" role="radiogroup" aria-label="Mode">
         <label><input type="radio" name="lab-mode" value="ik" checked /><span>Inverse</span></label>
         <label><input type="radio" name="lab-mode" value="fk" /><span>Forward</span></label>

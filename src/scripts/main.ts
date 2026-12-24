@@ -4,14 +4,15 @@
  */
 import { gsap } from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
+import { SplitText } from 'gsap/SplitText';
 import Lenis from 'lenis';
 import { initCapabilityMap } from './capmap';
 
-gsap.registerPlugin(ScrollTrigger);
+gsap.registerPlugin(ScrollTrigger, SplitText);
 
 const root = document.documentElement;
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
-if (reduced) root.classList.add('reduced');
+root.classList.add(reduced ? 'reduced' : 'motion');
 
 // ------------------------------------------------------------ smooth scroll (off for reduced motion)
 let lenis: Lenis | null = null;
@@ -47,9 +48,17 @@ document.addEventListener('click', (e) => {
   if (!el) return;
   e.preventDefault();
   closeMenu();
-  if (lenis) lenis.scrollTo(id === '#top' ? 0 : el, { offset: id === '#top' ? 0 : -64, duration: 1.8 });
+  // projects live in the 3D layer or in the swipe rail: travel to their scene, then to the card
+  const card = el.closest<HTMLElement>('[data-panel]');
+  const scene = card && document.querySelector<HTMLElement>(`[data-shot="panel:${card.id}"]`);
+  const rail = document.getElementById('work-rail');
+  const inRail = !!(scene && !panels3d);
+  if (inRail) rail?.scrollTo({ left: scene.offsetLeft - (rail.clientWidth - scene.offsetWidth) / 2 });
+  const to = inRail ? document.getElementById('work')! : scene ?? el;
+  const mid = scene || inRail ? (to.offsetHeight - innerHeight) / 2 : -64;
+  if (lenis) lenis.scrollTo(id === '#top' ? 0 : to, { offset: id === '#top' ? 0 : mid, duration: 1.8 });
   else if (id === '#top') window.scrollTo({ top: 0 });
-  else el.scrollIntoView();
+  else to.scrollIntoView({ block: scene ? 'center' : 'start' });
   history.replaceState(null, '', id);
   const focusTarget = id === '#top' ? document.getElementById('hero-name') : el;
   if (focusTarget) { focusTarget.setAttribute('tabindex', '-1'); focusTarget.focus({ preventScroll: true }); }
@@ -79,6 +88,81 @@ if (!reduced) {
       scrollTrigger: { trigger: el, start: 'top 90%', once: true },
     });
   });
+}
+
+// ------------------------------------------------------------ headlines rise line by line, the rest follows
+const splits: SplitText[] = [];
+if (!reduced) {
+  document.fonts.ready.then(() => {
+    gsap.utils.toArray<HTMLElement>('.caption, .work-head, .contact-in, .section-head').forEach((block) => {
+      const head = block.querySelector<HTMLElement>('.display');
+      if (!head) return;
+      const rest = Array.from(block.children).filter((c) => c !== head);
+      const when = { trigger: block, start: 'top 82%', end: 'bottom 8%', toggleActions: 'play none none reverse' };
+      splits.push(SplitText.create(head, {
+        type: 'lines', mask: 'lines', linesClass: 'ln', autoSplit: true,
+        onSplit: (self) => gsap.from(self.lines, { yPercent: 115, duration: 1.2, ease: 'expo.out', stagger: 0.11, scrollTrigger: when }),
+      }));
+      if (rest.length && !block.matches('.section-head')) {
+        gsap.from(rest, { autoAlpha: 0, y: 22, duration: 1, ease: 'expo.out', stagger: 0.08, delay: 0.25, scrollTrigger: when });
+      }
+    });
+    ScrollTrigger.refresh();
+  });
+  // printing must never catch text mid-animation
+  addEventListener('beforeprint', () => {
+    splits.forEach((x) => x.revert());
+    ScrollTrigger.getAll().forEach((t) => t.animation?.progress(1));
+  });
+}
+
+// ------------------------------------------------------------ diagrams: mark the strokes that draw themselves in
+document.querySelectorAll('.panel .fig svg').forEach((svg) => {
+  let n = 0;
+  svg.querySelectorAll<SVGGeometryElement>('path, rect, circle, ellipse').forEach((el) => {
+    if (el.matches('.f-flow, .f-belt-move, .f-pinch, .f-tag-in, .f-ext rect')) return;
+    el.setAttribute('pathLength', '1');
+    el.classList.add('ink');
+    el.style.setProperty('--n', String(n++));
+  });
+});
+
+// ------------------------------------------------------------ project rail: swipe, buttons, dots
+function initRail() {
+  const rail = document.getElementById('work-rail');
+  const navEl = document.getElementById('rail-nav');
+  if (!rail || !navEl || panels3d) return;
+  const cards = Array.from(rail.children) as HTMLElement[];
+  const dots = Array.from(navEl.querySelectorAll('i'));
+  const [prev, next] = Array.from(navEl.querySelectorAll<HTMLButtonElement>('button'));
+  let current = -1;
+  const centre = (c: HTMLElement) => c.offsetLeft - (rail.clientWidth - c.offsetWidth) / 2;
+  const go = (i: number) => rail.scrollTo({ left: centre(cards[i]), behavior: reduced ? 'auto' : 'smooth' });
+  const update = () => {
+    let best = 0;
+    cards.forEach((c, i) => { if (Math.abs(centre(c) - rail.scrollLeft) < Math.abs(centre(cards[best]) - rail.scrollLeft)) best = i; });
+    if (best === current) return;
+    current = best;
+    cards.forEach((c, i) => c.querySelector('.panel')?.classList.toggle('drawn', i === best));
+    dots.forEach((d, i) => d.classList.toggle('on', i === best));
+    prev.disabled = best === 0;
+    next.disabled = best === cards.length - 1;
+  };
+  rail.addEventListener('scroll', update, { passive: true });
+  prev.addEventListener('click', () => go(Math.max(0, current - 1)));
+  next.addEventListener('click', () => go(Math.min(cards.length - 1, current + 1)));
+  new IntersectionObserver((en, io) => {
+    if (!en[en.length - 1].isIntersecting) return;
+    io.disconnect();
+    update();
+    // one small nudge shows that the rail moves sideways
+    if (!reduced && rail.scrollLeft < 4) {
+      rail.style.scrollSnapType = 'none';
+      gsap.timeline({ onComplete: () => { rail.style.scrollSnapType = ''; }, delay: 0.5 })
+        .to(rail, { scrollLeft: 72, duration: 0.55, ease: 'power2.out' })
+        .to(rail, { scrollLeft: 0, duration: 0.7, ease: 'power3.inOut' });
+    }
+  }, { threshold: 0.6 }).observe(rail);
 }
 
 // ------------------------------------------------------------ world
@@ -111,6 +195,7 @@ function hasWebGL() {
 const webgl = hasWebGL();
 const panels3d = webgl && innerWidth >= 1000 && innerHeight >= 560;
 root.classList.toggle('panels-3d', panels3d);
+initRail();
 
 if (webgl) {
   if (!reduced) gsap.set(introEls, { autoAlpha: 0 });
@@ -186,6 +271,17 @@ function initLab() {
     fkIn.hidden = mode !== 'fk';
     apply();
   }));
+  // the ring in the scene and the sliders are the same control
+  document.addEventListener('lab-drag', (e) => {
+    const { x, y } = (e as CustomEvent<{ x: number; y: number }>).detail;
+    if (mode !== 'ik') panel.querySelector<HTMLInputElement>('input[name="lab-mode"][value="ik"]')!.click();
+    ([['x', x], ['y', y]] as const).forEach(([k, v]) => {
+      const inp = ikIn.querySelector<HTMLInputElement>(`[data-k="${k}"]`)!;
+      inp.value = String(Math.round(v)); // the range input clamps to its limits
+      sync(inp);
+    });
+    apply();
+  });
   const runBtn = panel.querySelector<HTMLButtonElement>('#lab-run')!;
   runBtn.addEventListener('click', () => {
     runBtn.disabled = true;
